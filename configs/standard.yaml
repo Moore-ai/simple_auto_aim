@@ -172,11 +172,11 @@ outpost_wait_armor: low # 仅打击 low|medium|high
 outpost_wait_fire_thresh: 0.04 # rad，预测命中时所选近侧板方位与前哨站中心方位差的开火阈值
 
 camera_name: "hikrobot"
-exposure_ms: 1.5
+exposure_ms: 4.5
 gain: 12.0
 camera_index: 0
 fps: 120
-image_rotation: 180 # 图像旋转角度：-90、90、180（-180 等同 180）
+image_rotation: 0 # 图像旋转角度：-90、90、180（-180 等同 180）
 
 virtual_camera:
   enable: false
