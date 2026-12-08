@@ -110,7 +110,8 @@ nlohmann::json target_values(const auto_aim::TrackerDebugData & target_data);
 class FoxgloveVisualizer
 {
 public:
-  FoxgloveVisualizer(auto_aim::Solver & solver, const std::string & config_path);
+  FoxgloveVisualizer(
+    auto_aim::Solver & solver, const std::string & config_path, uint16_t port = 8765);
   ~FoxgloveVisualizer();
 
   FoxgloveVisualizer(const FoxgloveVisualizer &) = delete;
@@ -118,6 +119,9 @@ public:
 
   void update_plan(std::uint64_t target_generation, const auto_aim::Plan & plan);
   void publish(FrameSnapshot frame);
+  // Log every completed send independently of camera frames and the latest-frame queue.
+  void publish_serial_send(
+    const io::GimbalCommandPacket & sent, FrameSnapshot::Timestamp timestamp);
 
 private:
   void publish_frame(const FrameSnapshot & frame);

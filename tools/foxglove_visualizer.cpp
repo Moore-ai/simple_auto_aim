@@ -792,7 +792,7 @@ public:
 };
 
 FoxgloveVisualizer::FoxgloveVisualizer(
-  auto_aim::Solver & solver, const std::string & config_path)
+  auto_aim::Solver & solver, const std::string & config_path, uint16_t port)
 : impl_(std::make_unique<Impl>(
     solver, detail::load_foxglove_config(tools::load(config_path)),
     auto_buff_v2::BuffConfig::load(config_path).planner))
@@ -801,7 +801,7 @@ FoxgloveVisualizer::FoxgloveVisualizer(
 
   foxglove::WebSocketServerOptions options;
   options.host = "0.0.0.0";
-  options.port = 8765;
+  options.port = port;
   options.name = "simple_auto_aim standard";
   auto server = foxglove::WebSocketServer::create(std::move(options));
   if (!server) {
@@ -888,6 +888,14 @@ void FoxgloveVisualizer::publish(FrameSnapshot frame)
   impl_->frames.push(std::move(frame));
 }
 
+void FoxgloveVisualizer::publish_serial_send(
+  const io::GimbalCommandPacket & sent, FrameSnapshot::Timestamp timestamp)
+{
+  if (!impl_->server) return;
+  log_json(
+    impl_->serial_send, detail::command_packet_values(sent.packet), impl_->log_time(timestamp));
+}
+
 void FoxgloveVisualizer::publish_frame(const FrameSnapshot & frame)
 {
   if (!impl_->server) return;
@@ -905,10 +913,6 @@ void FoxgloveVisualizer::publish_frame(const FrameSnapshot & frame)
   log_json(
     impl_->serial_receive,
     detail::feedback_packet_values(frame.serial_receive_packet),
-    log_time);
-  log_json(
-    impl_->serial_send,
-    detail::command_packet_values(frame.serial_send_packet),
     log_time);
   log_json(
     impl_->angular_acceleration, detail::angular_acceleration_values(serial_send), log_time);

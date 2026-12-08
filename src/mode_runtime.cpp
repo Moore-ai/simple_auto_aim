@@ -32,16 +32,19 @@ namespace
 {
 using namespace std::chrono_literals;
 
-void send_plan(io::Gimbal & gimbal, const auto_aim::Plan & plan, io::InfantryFireCommand fire)
+void send_plan(io::Gimbal & gimbal, tools::FoxgloveVisualizer & foxglove,
+               const auto_aim::Plan & plan, io::InfantryFireCommand fire)
 {
-  gimbal.send(
+  const auto sent = gimbal.send(
     plan.control, fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
     plan.pitch_acc, plan.distance);
+  if (sent) foxglove.publish_serial_send(*sent, std::chrono::steady_clock::now());
 }
 
-void stop_gimbal(io::Gimbal & gimbal)
+void stop_gimbal(io::Gimbal & gimbal, tools::FoxgloveVisualizer & foxglove)
 {
-  gimbal.send(false, io::InfantryFireCommand::none, 0, 0, 0, 0, 0, 0, -1);
+  const auto sent = gimbal.send(false, io::InfantryFireCommand::none, 0, 0, 0, 0, 0, 0, -1);
+  if (sent) foxglove.publish_serial_send(*sent, std::chrono::steady_clock::now());
 }
 
 class ModeSession
@@ -70,7 +73,7 @@ public:
   {
     quit_ = true;
     plan_thread_.join();
-    stop_gimbal(gimbal_);
+    stop_gimbal(gimbal_, foxglove_);
   }
 
   bool next(tools::ProcessedFrame & processed) override
@@ -99,7 +102,7 @@ private:
       foxglove_.update_plan(target_generation, plan);
       const auto fire =
         plan.fire ? io::InfantryFireCommand::fire : io::InfantryFireCommand::none;
-      send_plan(gimbal_, plan, fire);
+      send_plan(gimbal_, foxglove_, plan, fire);
       std::this_thread::sleep_for(1ms);
     }
   }
@@ -135,7 +138,7 @@ public:
   {
     quit_ = true;
     plan_thread_.join();
-    stop_gimbal(gimbal_);
+    stop_gimbal(gimbal_, foxglove_);
   }
 
   bool next(tools::ProcessedFrame & processed) override
@@ -163,7 +166,7 @@ private:
       const auto plan = buff_planner_->plan(target_generation, target, state.bullet_speed, state, now);
       foxglove_.update_plan(target_generation, plan);
       const auto fire = plan.fire ? io::InfantryFireCommand::fire : io::InfantryFireCommand::none;
-      send_plan(gimbal_, plan, fire);
+      send_plan(gimbal_, foxglove_, plan, fire);
       std::this_thread::sleep_for(1ms);
     }
   }

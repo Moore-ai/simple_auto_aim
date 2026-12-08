@@ -6,19 +6,102 @@
 #include <filesystem>
 #include <fstream>
 #include <list>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include <Eigen/Geometry>
+#include <foxglove/mcap.hpp>
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
 #include <yaml-cpp/yaml.h>
 
 #include "tools/foxglove_visualizer.hpp"
 
+namespace
+{
+// Read unchunked MCAP messages so this regression checks the SDK output, not a mock sink.
+std::vector<std::pair<uint64_t, nlohmann::json>> serial_messages(
+  const std::filesystem::path & path)
+{
+  std::ifstream input(path, std::ios::binary);
+  input.seekg(8);  // MCAP magic
+  std::map<uint16_t, std::string> topics;
+  std::vector<std::pair<uint64_t, nlohmann::json>> result;
+  while (input) {
+    uint8_t opcode;
+    uint64_t size = 0;
+    input.read(reinterpret_cast<char *>(&opcode), 1);
+    input.read(reinterpret_cast<char *>(&size), 8);
+    if (!input) break;
+    std::string record(size, '\0');
+    input.read(record.data(), record.size());
+    assert(input);
+    if (opcode == 0x04) {  // Channel
+      uint16_t id;
+      uint32_t length;
+      std::memcpy(&id, record.data(), 2);
+      std::memcpy(&length, record.data() + 4, 4);
+      topics[id] = record.substr(8, length);
+    } else if (opcode == 0x05) {  // Message
+      uint16_t id;
+      uint64_t timestamp;
+      std::memcpy(&id, record.data(), 2);
+      std::memcpy(&timestamp, record.data() + 6, 8);
+      if (topics.at(id) == "/serial/send") {
+        result.emplace_back(timestamp, nlohmann::json::parse(record.substr(22)));
+      }
+    } else if (opcode == 0x02) {  // Footer (before trailing magic)
+      break;
+    }
+  }
+  return result;
+}
+
+void test_serial_send_events()
+{
+  auto config = YAML::LoadFile("configs/standard.yaml");
+  config["virtual_serial"]["enable"] = true;
+  config["foxglove"]["enable"] = true;
+  const auto config_path = std::filesystem::temp_directory_path() / "serial_event_test.yaml";
+  const auto recording = std::filesystem::temp_directory_path() / "serial_event_test.mcap";
+  std::ofstream(config_path) << config;
+  foxglove::McapWriterOptions options;
+  const auto recording_name = recording.string();
+  options.path = recording_name;
+  options.use_chunks = false;
+  options.truncate = true;
+  auto writer = foxglove::McapWriter::create(options);
+  assert(writer);
+  {
+    auto_aim::Solver solver(config_path.string());
+    tools::FoxgloveVisualizer visualizer(solver, config_path.string(), 0);
+    io::Gimbal gimbal(config_path.string());
+    // All three sends occur between image frames, with no frame publication at all.
+    const auto origin = std::chrono::steady_clock::now();
+    for (int i = 0; i < 3; ++i) {
+      const auto fire = i == 1 ? io::InfantryFireCommand::fire : io::InfantryFireCommand::none;
+      const auto sent = gimbal.send(true, fire, 0, 0, 0, 0, 0, 0, 5);
+      assert(sent);
+      visualizer.publish_serial_send(*sent, origin + std::chrono::milliseconds(i));
+    }
+  }
+  assert(writer.value().close() == foxglove::FoxgloveError::Ok);
+  const auto messages = serial_messages(recording);
+  assert(messages.size() == 3);
+  for (int i = 0; i < 3; ++i) {
+    assert(messages[i].second.at("fire") == (i == 1 ? 1 : 0));
+    if (i > 0) assert(messages[i].first - messages[i - 1].first == 1000000);
+  }
+  std::filesystem::remove(recording);
+  std::filesystem::remove(config_path);
+}
+}  // namespace
+
 int main()
 {
+  test_serial_send_events();
   const auto default_config = tools::detail::load_foxglove_config(YAML::Load("{}"));
   assert(default_config.enable);
   assert(default_config.image_fps == 30.0);

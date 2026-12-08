@@ -107,7 +107,7 @@ Eigen::Quaterniond Gimbal::q_gimbal2world(std::chrono::steady_clock::time_point 
   }
 }
 
-void Gimbal::send(
+std::optional<GimbalCommandPacket> Gimbal::send(
   bool control, InfantryFireCommand fire, float yaw, float yaw_vel, float yaw_acc, float pitch,
   float pitch_vel, float pitch_acc, float distance)
 {
@@ -125,20 +125,26 @@ void Gimbal::send(
   const auto packet = make_infantry_command_packet(
     control, fire, pitch, yaw, distance, pitch_vel, yaw_vel, pitch_acc, yaw_acc);
 
+  const GimbalCommand command{control, control ? fire : InfantryFireCommand::none, yaw,
+                             yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc, distance};
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    command_ = {control, control ? fire : InfantryFireCommand::none, yaw, yaw_vel, yaw_acc,
-                pitch, pitch_vel, pitch_acc, distance};
+    command_ = command;
     command_packet_ = packet;
   }
 
   if (!virtual_serial_) {
     try {
-      serial_.write(packet.data(), packet.size());
+      if (serial_.write(packet.data(), packet.size()) != packet.size()) {
+        tools::logger()->warn("[Gimbal] Incomplete serial command write");
+        return std::nullopt;
+      }
     } catch (const std::exception & e) {
       tools::logger()->warn("[Gimbal] Failed to write serial: {}", e.what());
+      return std::nullopt;
     }
   }
+  return GimbalCommandPacket{command, packet};
 }
 
 void Gimbal::read_thread()

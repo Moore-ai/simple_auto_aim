@@ -245,6 +245,61 @@ int main()
   }
   assert(copied.armor_is_high(1) == false);
 
+  // Continuous spinning: arbitrary initial phase, both directions/heights, and jittered
+  // planning periods. Sparse sampling may miss a narrow window (a separate known issue),
+  // but every sampled decision must match the physical phase at impact.
+  for (double rate : {7.5, -7.5}) {
+    auto_aim::Target spinning(10.0, rate, 0.2, 0.1);
+    for (int i = 0; i < 4; ++i) {
+      spinning.update(armor_observation(spinning.armor_xyza_list()[0]));
+      spinning.update(armor_observation(spinning.armor_xyza_list()[1]));
+    }
+    assert(spinning.convergened());
+    for (const std::string label : {"low", "high"}) {
+      for (double period : {0.001, 1.0 / 120.0, 1.0 / 60.0}) {
+        constexpr double threshold = 0.016;
+        constexpr double initial_phase = 0.31;
+        const auto cfg = write_test_config(label, true, threshold);
+        auto_aim::Planner planner(cfg.string());
+        std::filesystem::remove(cfg);
+        const auto first = planner.plan(spinning, bullet_speed);
+        auto start = spinning;
+        const double group_phase = label == "high" ? M_PI_2 : 0.0;
+        start.predict((initial_phase - spinning.state().yaw() - group_phase) / rate -
+                      first.fly_time - 0.02);
+        const double passage_period = M_PI / std::abs(rate);
+        const double duration = 6 * passage_period;
+        const double jitter[] = {0.7, 1.3, 0.9, 1.1};
+        bool was_firing = false;
+        std::vector<double> openings;
+        int samples = 0;
+        for (double elapsed = 0; elapsed < duration;
+             elapsed += period * jitter[samples++ % 4]) {
+          auto sample = start;
+          sample.predict(elapsed);
+          assert(sample.armor_is_high(0) == false);
+          assert(sample.armor_is_high(1) == true);
+          const auto plan = planner.plan(sample, bullet_speed);
+          assert(plan.control && plan.anti_spin_active);
+          assert(near(plan.debug_xyza.z(), label == "high" ? 0.1 : 0.0));
+          // The two selected plates are pi apart. No phase alignment to a sample is used.
+          const double phase = initial_phase + rate * elapsed;
+          const bool inside_window = std::abs(std::cos(phase)) > std::cos(threshold);
+          assert(plan.fire == inside_window);
+          if (plan.fire && !was_firing) openings.push_back(elapsed);
+          was_firing = plan.fire;
+        }
+        if (period == 0.001) {
+          // Dense sampling must catch each of the six consecutive passages, uniformly.
+          assert(openings.size() == 6);
+          for (std::size_t i = 1; i < openings.size(); ++i) {
+            assert(std::abs(openings[i] - openings[i - 1] - passage_period) < 2.6 * period);
+          }
+        }
+      }
+    }
+  }
+
   bool rejected_multiple_heights = false;
   const auto invalid_config = write_test_config("low_and_high");
   try {

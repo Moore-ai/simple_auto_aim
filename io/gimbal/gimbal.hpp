@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -67,7 +68,8 @@ public:
   GimbalCommandPacket command_with_packet() const;
   Eigen::Quaterniond q_gimbal2world(std::chrono::steady_clock::time_point t);
 
-  void send(
+  // Return the exact packet only after a complete write (or a virtual send).
+  std::optional<GimbalCommandPacket> send(
     bool control, InfantryFireCommand fire, float yaw, float yaw_vel, float yaw_acc, float pitch,
     float pitch_vel, float pitch_acc, float distance = 0);
 
