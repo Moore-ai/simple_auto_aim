@@ -22,6 +22,7 @@ Target::Target(const Target & other)
   last_id(other.last_id),
   isinit(other.isinit),
   locked_armor_(other.locked_armor_),
+  odd_armors_high_(other.odd_armors_high_),
   armor_num_(other.armor_num_),
   armor_layout_(other.armor_layout_),
   switch_count_(other.switch_count_),
@@ -54,6 +55,7 @@ Target & Target::operator=(const Target & other)
     last_id = other.last_id;
     isinit = other.isinit;
     locked_armor_ = other.locked_armor_;
+    odd_armors_high_ = other.odd_armors_high_;
     armor_num_ = other.armor_num_;
     armor_layout_ = other.armor_layout_;
     switch_count_ = other.switch_count_;
@@ -331,6 +333,7 @@ void Target::update(const Armor & armor)
   update_filter(armor, id);
   locked_armor_ = armor;
   if (reprojection_mode_) constrain_reprojection_state();
+  lock_armor_heights();
 }
 
 bool Target::update_outpost(const std::vector<Armor> & armors)
@@ -489,6 +492,7 @@ bool Target::update_reprojection_impl(
       [this](const auto & measurement) { return measurement.armor_id == last_id; });
     if (observed != armor_measurements.end()) locked_armor_ = observed->armor;
     constrain_reprojection_state();
+    lock_armor_heights();
   }
 
   constrain_velocity();
@@ -703,6 +707,22 @@ bool Target::all_armor_ids_seen() const
 {
   return !seen_armor_ids_.empty() &&
     std::all_of(seen_armor_ids_.begin(), seen_armor_ids_.end(), [](bool seen) { return seen; });
+}
+
+std::optional<bool> Target::armor_is_high(int id) const
+{
+  if (!odd_armors_high_ || id < 0 || id >= armor_num_) return std::nullopt;
+  return (id % 2 == 1) == *odd_armors_high_;
+}
+
+void Target::lock_armor_heights()
+{
+  if (odd_armors_high_ || name == ArmorName::outpost || armor_num_ != 4) return;
+  if (!(seen_armor_ids_[0] || seen_armor_ids_[2]) ||
+      !(seen_armor_ids_[1] || seen_armor_ids_[3]) || !convergened()) return;
+  const auto height_diff = state().height_diff();
+  if (!std::isfinite(height_diff) || std::abs(height_diff) <= 1e-6) return;
+  odd_armors_high_ = height_diff > 0.0;
 }
 
 bool Target::convergened()

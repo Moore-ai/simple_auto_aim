@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -91,9 +93,10 @@ int main()
   assert(high_plan.anti_spin_active);
   assert(near(high_plan.debug_xyza.x(), 9.0));
   assert(near(high_plan.debug_xyza.y(), 0.0));
-  assert(near(high_plan.debug_xyza.z(), 0.5));
+  // Before height identity is known, both choices use the neutral waiting point.
+  assert(near(high_plan.debug_xyza.z(), 0.0));
   assert(near(high_plan.target_yaw, low_plan.target_yaw));
-  assert(!near(high_plan.target_pitch, low_plan.target_pitch));
+  assert(near(high_plan.target_pitch, low_plan.target_pitch));
 
   const auto disabled_config = write_test_config("low", false);
   auto_aim::Planner disabled_planner(disabled_config.string());
@@ -139,10 +142,14 @@ int main()
   for (int i = 0; i < 4; ++i) {
     converged_passing_target.update(armor_observation(converged_passing_target.armor_xyza_list()[0]));
   }
+  converged_passing_target.update(armor_observation(converged_passing_target.armor_xyza_list()[1]));
   assert(converged_passing_target.convergened());
   const auto passing_config = write_test_config("low");
   auto_aim::Planner passing_planner(passing_config.string());
   std::filesystem::remove(passing_config);
+  const auto initial_passing_plan = passing_planner.plan(converged_passing_target, bullet_speed);
+  converged_passing_target.predict(
+    -converged_passing_target.state().yaw() / 2.0 - initial_passing_plan.fly_time - 0.02);
   const auto passing_plan = passing_planner.plan(converged_passing_target, bullet_speed);
   assert(passing_plan.fire);
 
@@ -154,13 +161,89 @@ int main()
   assert(tight_gate_plan.anti_spin_active);
   assert(!tight_gate_plan.fire);
 
-  auto_aim::Target passing_high_armor = passing_low_armor;
-  passing_high_armor.predict(M_PI_2 / 2.0);
-  const auto wrong_height_config = write_test_config("low");
-  auto_aim::Planner wrong_height_planner(wrong_height_config.string());
-  std::filesystem::remove(wrong_height_config);
-  const auto wrong_height_plan = wrong_height_planner.plan(passing_high_armor, bullet_speed);
-  assert(!wrong_height_plan.fire);
+  // Both heights are known and the target is converged: only the selected phase may fire.
+  for (double height : {0.1, -0.1}) {
+    for (double rate : {2.0, -2.0}) {
+      auto_aim::Target known(10.0, rate, 0.2, height);
+      for (int i = 0; i < 4; ++i) {
+        known.update(armor_observation(known.armor_xyza_list()[0]));
+        known.update(armor_observation(known.armor_xyza_list()[1]));
+      }
+      assert(known.convergened());
+      for (const std::string label : {"low", "high"}) {
+        const auto cfg = write_test_config(label, true, 0.04);
+        auto_aim::Planner planner(cfg.string());
+        std::filesystem::remove(cfg);
+        const auto base = planner.plan(known, bullet_speed);
+        const auto expected_height =
+          label == "high" ? std::max(0.0, height) : std::min(0.0, height);
+        assert(near(base.debug_xyza.z(), expected_height));
+        const bool odd = (label == "high") == (height > 0.0);
+        const double phase = odd ? -M_PI_2 : 0.0;
+        auto passing = known;
+        passing.predict(phase / rate - base.fly_time - 0.02);
+        assert(planner.plan(passing, bullet_speed).fire);
+        passing.predict(M_PI_2 / rate);
+        assert(!planner.plan(passing, bullet_speed).fire);
+        passing.predict(-0.05 / rate);
+        assert(!planner.plan(passing, bullet_speed).fire);
+      }
+    }
+  }
+
+  // Neither unknown separation nor a single observed group may authorize fire.
+  for (double height : {0.0, 0.1, -0.1}) {
+    for (const std::string label : {"low", "high"}) {
+      auto_aim::Target unknown(10.0, 2.0, 0.2, height);
+      for (int i = 0; i < 4; ++i) {
+        unknown.update(armor_observation(unknown.armor_xyza_list()[0]));
+        if (height == 0.0) unknown.update(armor_observation(unknown.armor_xyza_list()[1]));
+      }
+      assert(unknown.convergened());
+      const auto cfg = write_test_config(label, true, 0.04);
+      auto_aim::Planner planner(cfg.string());
+      std::filesystem::remove(cfg);
+      const auto initial = planner.plan(unknown, bullet_speed);
+      assert(initial.control);
+      assert(near(initial.debug_xyza.z(), unknown.state().center_z()));
+      unknown.predict(-initial.fly_time - 0.02);
+      assert(!planner.plan(unknown, bullet_speed).fire);
+    }
+  }
+
+  // Height identity belongs to Target and survives filter height sign changes and copies.
+  auto_aim::Target geometry(10.0, 0.0, 0.2, 0.1);
+  auto labeled = auto_aim::Target(
+    armor_observation(geometry.armor_xyza_list()[0]), std::chrono::steady_clock::now(),
+    0.2, 4, Eigen::VectorXd::Constant(auto_aim::TargetState::dimension, 0.1));
+  for (int i = 0; i < 10; ++i) {
+    labeled.update(armor_observation(geometry.armor_xyza_list()[0]));
+    labeled.update(armor_observation(geometry.armor_xyza_list()[1]));
+  }
+  assert(labeled.armor_is_high(0) == false);
+  assert(labeled.armor_is_high(1) == true);
+  assert(labeled.armor_is_high(2) == false);
+  assert(labeled.armor_is_high(3) == true);
+  for (int i = 0; i < 200; ++i) {
+    labeled.predict(0.01);
+    labeled.update(armor_observation(geometry.armor_xyza_list()[0]));
+    auto reversed = geometry.armor_xyza_list()[1];
+    reversed.z() = -0.4;
+    labeled.update(armor_observation(reversed));
+  }
+  assert(labeled.state().height_diff() < 0.0);
+  assert(labeled.armor_is_high(1) == true);
+  auto copied = labeled;
+  assert(copied.armor_is_high(1) == true);
+  copied = labeled;
+  assert(copied.armor_is_high(1) == true);
+  copied = auto_aim::Target(10.0, 2.0, 0.2, -0.1);
+  assert(!copied.armor_is_high(1).has_value());
+  for (int i = 0; i < 4; ++i) {
+    copied.update(armor_observation(copied.armor_xyza_list()[0]));
+    copied.update(armor_observation(copied.armor_xyza_list()[1]));
+  }
+  assert(copied.armor_is_high(1) == false);
 
   bool rejected_multiple_heights = false;
   const auto invalid_config = write_test_config("low_and_high");

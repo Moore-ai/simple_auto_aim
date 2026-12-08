@@ -482,16 +482,11 @@ void Planner::update_high_speed_state(const TargetState & state)
   }
 }
 
-double Planner::anti_spin_armor_height(const TargetState & state) const
+std::optional<bool> Planner::anti_spin_waits_long_axis(const Target & target) const
 {
-  return state.armor_height(anti_spin_waits_long_axis(state));
-}
-
-bool Planner::anti_spin_waits_long_axis(const TargetState & state) const
-{
-  if (state.height_diff() == 0.0) return false;
-  const auto long_axis_is_high = state.height_diff() > 0.0;
-  return anti_spin_wait_armor_ == WaitArmorHeight::high ? long_axis_is_high : !long_axis_is_high;
+  const auto odd_is_high = target.armor_is_high(1);
+  if (!odd_is_high) return std::nullopt;
+  return (anti_spin_wait_armor_ == WaitArmorHeight::high) == *odd_is_high;
 }
 
 Eigen::Vector3d Planner::anti_spin_aim_point(const Target & target) const
@@ -499,10 +494,13 @@ Eigen::Vector3d Planner::anti_spin_aim_point(const Target & target) const
   const auto state = target.state();
   const Eigen::Vector2d center(state.center_x(), state.center_y());
   const auto center_dist = center.norm();
-  const auto radius = state.radius(anti_spin_waits_long_axis(state));
+  const auto long_axis = anti_spin_waits_long_axis(target);
+  // Like outpost waiting, retain the reference height/radius until identity is known.
+  const auto radius = state.radius(long_axis.value_or(false));
   const auto passing_dist = std::max(center_dist - radius, 0.0);
   const auto passing_xy = center_dist > 0.0 ? center * (passing_dist / center_dist) : center;
-  return {passing_xy.x(), passing_xy.y(), anti_spin_armor_height(state)};
+  const auto height = long_axis ? state.armor_height(*long_axis) : state.center_z();
+  return {passing_xy.x(), passing_xy.y(), height};
 }
 
 bool Planner::anti_spin_fire_ready(const Target & target) const
@@ -511,13 +509,13 @@ bool Planner::anti_spin_fire_ready(const Target & target) const
   const auto center_xy = Eigen::Vector2d(state.center_x(), state.center_y());
   const auto center_dist = center_xy.norm();
   const auto center_yaw = std::atan2(center_xy.y(), center_xy.x());
-  const auto wait_height = anti_spin_armor_height(state);
-
-  for (const auto & armor : target.armor_xyza_list()) {
-    if (std::abs(armor.z() - wait_height) > 1e-6) continue;
+  const auto armors = target.armor_xyza_list();
+  for (std::size_t id = 0; id < armors.size(); ++id) {
+    const auto high = target.armor_is_high(static_cast<int>(id));
+    if (!high || *high != (anti_spin_wait_armor_ == WaitArmorHeight::high)) continue;
+    const auto & armor = armors[id];
     if (armor.head<2>().norm() > center_dist) continue;
-    const auto armor_yaw = std::atan2(armor.y(), armor.x());
-    if (std::abs(tools::limit_rad(armor_yaw - center_yaw)) < anti_spin_fire_thresh_) return true;
+    if (std::abs(tools::limit_rad(armor[3] - center_yaw)) < anti_spin_fire_thresh_) return true;
   }
   return false;
 }

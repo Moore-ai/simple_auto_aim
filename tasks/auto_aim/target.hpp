@@ -160,11 +160,17 @@ public:
 
   bool convergened();
 
+  // Fixed physical height labels for this target lifetime; unknown until both groups are seen.
+  std::optional<bool> armor_is_high(int id) const;
+
   bool isinit = false;
 
   bool checkinit();
 
 private:
+  std::optional<bool> odd_armors_high_;
+  void lock_armor_heights();
+
   int armor_num_;
   ArmorLayout armor_layout_;
   int switch_count_;

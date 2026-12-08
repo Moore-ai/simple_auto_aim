@@ -158,21 +158,21 @@ ukf_obs:
 #####-----MPC 参数-----#####
 yaw_offset: 0 # degree，自瞄 yaw 修正量
 pitch_offset: 0 # degree，自瞄 pitch 修正量
-decision_speed_enable: false # 启用 decision_speed 高低速阈值（控制发弹延迟与反小陀螺）
-speed_hysteresis: 0.6 # rad/s 滞回半宽，防临界抖动
-extra_delay: 0.153 # s 关闭高低速阈值时使用的固定延迟
-decision_speed: 7 # rad/s，转速阈值，高于此值用高速延迟
-high_speed_delay_time: 0.153 # s，高转速目标发弹延迟
-low_speed_delay_time: 0.153 # s，低转速目标发弹延迟
-anti_spin_enable: false # 仅非前哨站四装甲板目标：高转速反小陀螺，需 decision_speed_enable=true；可与 outpost_wait 同时开启
-anti_spin_wait_armor: low # 等待板型，只能为 low（低板）或 high（高板）
-anti_spin_fire_thresh: 0.04 # rad，反小陀螺装甲板方位与目标中心方位差的开火阈值
-outpost_wait_enable: false # 对准中心方向等待所选板转入（只对 outpost v2 有效）
+decision_speed_enable: true # 启用 decision_speed 高低速阈值（控制发弹延迟与反小陀螺）
+speed_hysteresis: 1.1 # rad/s 滞回半宽，防临界抖动
+extra_delay: 0.002 # s 关闭高低速阈值时使用的固定延迟
+decision_speed: 3.3 # rad/s，转速阈值，高于此值用高速延迟
+high_speed_delay_time: 0.002 # s，高转速目标发弹延迟
+low_speed_delay_time: 0.002 # s，低转速目标发弹延迟
+anti_spin_enable: true # 仅非前哨站四装甲板目标：高转速反小陀螺，需 decision_speed_enable=true；可与 outpost_wait 同时开启
+anti_spin_wait_armor: low # low|high；两组观测后锁定板型，当前目标内不变；未辨识时保持参考高度并禁火
+anti_spin_fire_thresh: 0.016 # rad，所选板旋转相位与目标中心方位差的开火阈值
+outpost_wait_enable: true # 对准中心方向等待所选板转入（只对 outpost v2 有效）
 outpost_wait_armor: low # 仅打击 low|medium|high
-outpost_wait_fire_thresh: 0.04 # rad，预测命中时所选近侧板方位与前哨站中心方位差的开火阈值
+outpost_wait_fire_thresh: 0.023 # rad，预测命中时所选近侧板方位与前哨站中心方位差的开火阈值
 
 camera_name: "hikrobot"
-exposure_ms: 4.5
+exposure_ms: 5.6
 gain: 12.0
 camera_index: 0
 fps: 120
@@ -194,13 +194,13 @@ auto_exposure:
   control_interval_ms: 300
 
 # 相机标定参数
-camera_matrix: [2403.1136316935917, 0, 567.74249348659885, 0, 2407.3896390299665, 570.25063710517975, 0, 0, 1]
-distort_coeffs: [-0.038237229814716757, 0.20323363149030885, 0.00076583801074767502, 0.000425404346006584, 0]
+camera_matrix: [1287.6545181495585, 0, 642.92621790037708, 0, 1287.7968144382032, 526.15606295047394, 0, 0, 1]
+distort_coeffs: [-0.081682699706815728, 0.14454314195268592, 0.00038612942047183587, 0.00042319464201218181, 0]
 
 # 手眼标定参数；xyz 是云台系位置（m），ypr 是相对相机光轴的 ZYX 旋转（rad）。
 camera2gimbal_mode: xyz_ypr
-camera2gimbal_xyz: [0.11593, -0.06429, 0.03250]
-camera2gimbal_ypr: [-0.03, 0.01, 0.0]
+camera2gimbal_xyz: [0.21411, -0.06429, 0.08086]
+camera2gimbal_ypr: [0.00, 0.12, 0.00]
 
 #####-----gimbal参数-----#####
 com_port: "/dev/ttyACM0"           # 串口路径
@@ -224,9 +224,9 @@ fly_time_iteration:              # 仅自瞄使用
   max_iteration: 3               # 最大固定点迭代次数
   convergence_threshold: 1e-3    # s，相邻两次飞行时间差小于此值时停止迭代
 
-max_yaw_acc: 90                  # yaw 最大角加速度约束 (rad/s²)，越大云台越激进
-Q_yaw: [9e6, 1e3]                  # yaw MPC 跟踪权重 [角度误差权重, 角速度误差权重]
-R_yaw: [1e-2]                       # yaw MPC 控制量惩罚，越大运动越平滑
+max_yaw_acc: 50                  # yaw 最大角加速度约束 (rad/s²)，越大云台越激进
+Q_yaw: [9e6, 0]                  # yaw MPC 跟踪权重 [角度误差权重, 角速度误差权重]
+R_yaw: [1e1]                       # yaw MPC 控制量惩罚，越大运动越平滑
 
 max_pitch_acc: 100               # pitch 最大角加速度约束 (rad/s²)
 Q_pitch: [9e6, 0]                # pitch MPC 跟踪权重 [角度误差权重, 角速度误差权重]
@@ -238,7 +238,7 @@ armor_selection_hysteresis:
 
 bullet_speed_min: 10             # 弹速下限 (m/s)，低于此值视为无效
 bullet_speed_max: 25             # 弹速上限 (m/s)，高于此值视为无效
-bullet_speed_default: 23.4       # 弹速默认回退值 (m/s)，弹速无效时使用
+bullet_speed_default: 16.50      # 弹速默认回退值 (m/s)，弹速无效时使用
 ballistic_model: "vacuum"        # 自瞄弹道模型：njust=南理工二次阻力，vacuum=真空，climber=常州大学线性阻力
 njust_air_resistance: 0.003      # 自瞄南理工二次空气阻力系数，有限正数；仅 ballistic_model=njust 生效
 climber_air_resistance_k: 0.0    # s^-1，自瞄常州大学线性阻力系数，有限非负数；仅 ballistic_model=climber 生效，0 为真空极限

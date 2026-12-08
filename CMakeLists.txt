@@ -224,6 +224,10 @@ target_link_libraries(planner_anti_spin_test PRIVATE
   tools
   io)
 
+add_test(NAME planner_anti_spin_test COMMAND planner_anti_spin_test)
+set_tests_properties(planner_anti_spin_test PROPERTIES
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 add_executable(planner_outpost_wait_test tests/planner_outpost_wait_test.cpp)
 target_compile_options(planner_outpost_wait_test PRIVATE -UNDEBUG)
 target_link_libraries(planner_outpost_wait_test PRIVATE

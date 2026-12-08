@@ -114,8 +114,7 @@ private:
 
   int select_armor(const Target & target);
   void update_high_speed_state(const TargetState & state);
-  bool anti_spin_waits_long_axis(const TargetState & state) const;
-  double anti_spin_armor_height(const TargetState & state) const;
+  std::optional<bool> anti_spin_waits_long_axis(const Target & target) const;
   Eigen::Vector3d anti_spin_aim_point(const Target & target) const;
   bool anti_spin_fire_ready(const Target & target) const;
   int select_outpost_armor(Target & target) const;
