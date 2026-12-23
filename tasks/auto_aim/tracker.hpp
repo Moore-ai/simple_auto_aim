@@ -26,6 +26,8 @@ struct TrackerDebugData
   std::optional<Armor> locked_armor;
   std::vector<std::vector<cv::Point2f>> predicted_image_armors;
   std::vector<PredictedArmorPose> predicted_world_armors;
+  // 与预测装甲板下标（跟踪 ID）对应；nullopt 表示尚未锁定高低板。
+  std::vector<std::optional<bool>> predicted_armor_is_high;
   std::optional<TargetState> target_state;
   std::optional<OutpostSnapshot> outpost_snapshot;
   bool ekf_converged = false;

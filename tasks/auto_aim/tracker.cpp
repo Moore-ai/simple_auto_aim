@@ -367,6 +367,12 @@ void Tracker::update_debug_data(bool has_current_observation)
 {
   debug_data_.locked_armor = has_current_observation ? target_.locked_armor() : std::nullopt;
   debug_data_.predicted_world_armors = target_.armor_pose_list();
+  debug_data_.predicted_armor_is_high.clear();
+  if (target_.name != ArmorName::outpost && debug_data_.predicted_world_armors.size() == 4) {
+    for (int id = 0; id < 4; ++id) {
+      debug_data_.predicted_armor_is_high.push_back(target_.armor_is_high(id));
+    }
+  }
   debug_data_.ekf_converged = target_.convergened();
   if (target_.name == ArmorName::outpost) {
     debug_data_.target_state = std::nullopt;

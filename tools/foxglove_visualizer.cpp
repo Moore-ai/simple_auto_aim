@@ -35,6 +35,17 @@ foxglove::schemas::Color color(double r, double g, double b)
   return {r, g, b, 1.0};
 }
 
+const char * armor_height_label(std::optional<bool> is_high)
+{
+  return is_high ? (*is_high ? "HIGH" : "LOW") : "UNKNOWN";
+}
+
+foxglove::schemas::Color armor_height_color(std::optional<bool> is_high)
+{
+  if (!is_high) return color(0.7, 0.7, 0.7);
+  return *is_high ? color(1.0, 0.5, 0.0) : color(0.0, 0.8, 1.0);
+}
+
 foxglove::schemas::Pose pose(const Eigen::Vector3d & center, double yaw, double pitch)
 {
   const Eigen::Quaterniond q{Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) *
@@ -490,6 +501,20 @@ foxglove::schemas::SceneUpdate detail::target_scene_update(
     predicted.frame_id = "world";
     auto cube = detail::armor_cube(armor.center, armor.yaw, armor.pitch, target_data.armor_type);
     cube.color = color(0.0, 0.0, 1.0);
+    if (i < target_data.predicted_armor_is_high.size()) {
+      const auto is_high = target_data.predicted_armor_is_high[i];
+      cube.color = armor_height_color(is_high);
+      predicted.metadata.push_back({"armor_id", std::to_string(i)});
+      predicted.metadata.push_back({"height_class", armor_height_label(is_high)});
+      foxglove::schemas::TextPrimitive label;
+      label.billboard = true;
+      label.scale_invariant = true;
+      label.font_size = 18;
+      label.color = cube.color;
+      label.pose = pose(armor.center + Eigen::Vector3d(0, 0, 0.12), 0, 0);
+      label.text = fmt::format("ID {}: {}", i, armor_height_label(is_high));
+      predicted.texts.push_back(std::move(label));
+    }
     predicted.cubes.push_back(std::move(cube));
     update.entities.push_back(std::move(predicted));
   }
@@ -969,8 +994,21 @@ void FoxgloveVisualizer::publish_frame(const FrameSnapshot & frame)
     }
     const auto * anti_spin_hit_armor = hit_armor ? &hit_armor.value() : nullptr;
     cv::Mat image = frame.image.clone();
-    for (const auto & polygon : target_data.predicted_image_armors) {
-      draw_polygon(image, polygon, {255, 0, 0});
+    for (size_t i = 0; i < target_data.predicted_image_armors.size(); ++i) {
+      const auto & polygon = target_data.predicted_image_armors[i];
+      cv::Scalar outline_color{255, 0, 0};
+      if (i < target_data.predicted_armor_is_high.size()) {
+        const auto is_high = target_data.predicted_armor_is_high[i];
+        const auto tint = armor_height_color(is_high);
+        outline_color = {tint.b * 255, tint.g * 255, tint.r * 255};
+        if (!polygon.empty()) {
+          cv::putText(
+            image, fmt::format("ID {}: {}", i, armor_height_label(is_high)),
+            polygon.front() + cv::Point2f(0, -8), cv::FONT_HERSHEY_SIMPLEX, 0.5,
+            outline_color, 1, cv::LINE_AA);
+        }
+      }
+      draw_polygon(image, polygon, outline_color);
     }
     detail::draw_aim_overlay(
       image, frame.detections.armors, impl_->enemy_color, locked_armor, anti_spin_hit_armor);

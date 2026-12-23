@@ -423,6 +423,29 @@ int main()
   assert(normal_scene.entities.size() == 1);
   assert(normal_scene.entities.front().metadata.front().key == "model");
   assert(normal_scene.entities.front().metadata.front().value == "normal");
+  auto_aim::TrackerDebugData four_armors = normal_target;
+  four_armors.predicted_world_armors.assign(4, {Eigen::Vector3d::Zero(), 0.0, 0.0});
+  four_armors.predicted_armor_is_high = {true, false, true, false};
+  const auto height_scene = tools::detail::target_scene_update(four_armors);
+  assert(height_scene.entities.size() == 5);
+  for (size_t id = 0; id < 4; ++id) {
+    const auto & entity = height_scene.entities[id];
+    assert(entity.id == "predicted_armor_" + std::to_string(id));
+    assert(entity.metadata[0].value == std::to_string(id));
+    const auto height = id % 2 == 0 ? "HIGH" : "LOW";
+    assert(entity.metadata[1].value == height);
+    assert(entity.texts.size() == 1);
+    assert(entity.texts.front().text == "ID " + std::to_string(id) + ": " + height);
+  }
+  assert(height_scene.entities[0].cubes.front().color->r == 1.0);
+  assert(height_scene.entities[1].cubes.front().color->b == 1.0);
+  four_armors.predicted_armor_is_high = {false, true, std::nullopt, std::nullopt};
+  const auto reversed_height_scene = tools::detail::target_scene_update(four_armors);
+  assert(reversed_height_scene.entities[0].texts.front().text == "ID 0: LOW");
+  assert(reversed_height_scene.entities[1].texts.front().text == "ID 1: HIGH");
+  assert(reversed_height_scene.entities[2].texts.front().text == "ID 2: UNKNOWN");
+  assert(reversed_height_scene.entities[3].texts.front().text == "ID 3: UNKNOWN");
+  assert(reversed_height_scene.entities[2].cubes.front().color->r == 0.7);
   const auto normal_values = tools::detail::target_values(normal_target);
   assert(normal_values.is_object());
   assert(normal_values.size() == 12);
